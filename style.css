@@ -26,7 +26,7 @@
             -webkit-text-size-adjust: 100%;
             -moz-text-size-adjust: 100%;
             text-size-adjust: 100%;
-            background-color: #000;
+            background-color: #ffffff;
         }
         body {
             width: 100%;
@@ -871,7 +871,7 @@ body {
             right: 0;
             bottom: 0;
             width: 100%;
-            background: #f2f2f7; /* iOS 设置背景色 */
+            background: #ffffff; /* 系统设置背景色 */
             z-index: 100;
             display: none;
             flex-direction: column;
@@ -890,7 +890,7 @@ body {
             50% { opacity: 0.5; }
         }
         .setting-header {
-            background: rgba(242, 242, 247, 0.98); /* 性能优化：去掉blur，用更高不透明度替代 */
+            background: #ffffff; /* 顶部背景白色 */
             padding: 50px 24px 12px; /* 加高顶栏 */
             display: flex;
             align-items: flex-end;
@@ -1288,28 +1288,6 @@ body {
             color: #999;
             margin-top: 60px;
             font-size: 14px;
-        }
-
-        /* Debug Toast */
-        .debug-toast {
-            position: fixed;
-            bottom: 80px;
-            left: 50%;
-            transform: translateX(-50%);
-            background: rgba(0, 0, 0, 0.8);
-            color: white;
-            padding: 12px 20px;
-            border-radius: 8px;
-            font-size: 13px;
-            z-index: 9999;
-            max-width: 80%;
-            word-wrap: break-word;
-            opacity: 0;
-            transition: opacity 0.3s;
-            pointer-events: none;
-        }
-        .debug-toast.show {
-            opacity: 1;
         }
 
         /* API 错误提示弹窗 */
@@ -13607,4 +13585,72 @@ body.standalone-mode .moqi-draw-toolbar {
 }
 .intimate-req-card .ir-reject:active {
     background: #eee;
+}
+
+/* ================== 设置页重构：一级入口 + 二级页 ================== */
+/* 一级入口列表行（卡片/列表行形式：左图标 + 中名称 + 右箭头） */
+.setting-entry {
+    display: flex;
+    align-items: center;
+    padding: 14px 16px;
+    min-height: 56px;
+    cursor: pointer;
+    border-bottom: 0.5px solid #c6c6c8;
+    margin-left: 16px;
+    transition: background 0.15s ease;
+}
+.setting-entry:last-child {
+    border-bottom: none;
+}
+.setting-entry:active {
+    background: #e5e5e5;
+}
+.setting-entry-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+    margin-right: 14px;
+    flex-shrink: 0;
+    background: #f2f2f7;
+}
+.setting-entry-text {
+    flex: 1;
+    font-size: 17px;
+    color: #000;
+}
+
+/* 二级页容器（复用 .setting-content 的滚动/内边距样式） */
+.setting-subpage {
+    display: none;
+}
+
+/* 纵向布局的设置项（用于内嵌滑块等） */
+.setting-item-column {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 14px 16px;
+}
+
+/* 通知异常说明块 */
+.setting-notice {
+    margin: 4px 16px 24px;
+    padding: 14px 16px;
+    background: #fff5f7;
+    border-radius: 10px;
+}
+.setting-notice-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: #333;
+    margin-bottom: 8px;
+}
+.setting-notice-body {
+    font-size: 13px;
+    color: #666;
+    line-height: 1.6;
 }

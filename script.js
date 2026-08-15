@@ -1,379 +1,3 @@
-// ==================== 📱 移动端实时控制台 (MobileConsole) ====================
-// 拦截 console 输出，在页面上显示浮动控制台，方便手机端调试
-(function() {
-    const MC_MAX_LOGS = 500;
-    const mcLogs = [];
-    let mcVisible = false;
-    let mcFilter = 'all'; // all | log | warn | error | info
-    let mcSearchText = '';
-    let mcPaused = false;
-    let mcPanel = null;
-    let mcFab = null;
-    let mcUnread = 0;
-
-    // 保存原始 console 方法
-    const _origLog = console.log.bind(console);
-    const _origWarn = console.warn.bind(console);
-    const _origError = console.error.bind(console);
-    const _origInfo = console.info.bind(console);
-    const _origDebug = console.debug.bind(console);
-
-    function formatArg(arg) {
-        if (arg === null) return 'null';
-        if (arg === undefined) return 'undefined';
-        if (typeof arg === 'string') return arg;
-        if (arg instanceof Error) return `${arg.name}: ${arg.message}\n${arg.stack || ''}`;
-        if (typeof arg === 'object') {
-            try { return JSON.stringify(arg, null, 2); }
-            catch (e) { return String(arg); }
-        }
-        return String(arg);
-    }
-
-    function addMcLog(level, args) {
-        const entry = {
-            id: Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-            time: new Date(),
-            level: level,
-            text: Array.from(args).map(formatArg).join(' ')
-        };
-        mcLogs.push(entry);
-        if (mcLogs.length > MC_MAX_LOGS) mcLogs.splice(0, mcLogs.length - MC_MAX_LOGS);
-
-        if (!mcVisible) {
-            mcUnread++;
-            updateFabBadge();
-        }
-        if (mcVisible && !mcPaused) {
-            appendLogEntry(entry);
-            autoScrollLogs();
-        }
-    }
-
-    // 拦截 console
-    console.log = function() { _origLog.apply(console, arguments); addMcLog('log', arguments); };
-    console.warn = function() { _origWarn.apply(console, arguments); addMcLog('warn', arguments); };
-    console.error = function() { _origError.apply(console, arguments); addMcLog('error', arguments); };
-    console.info = function() { _origInfo.apply(console, arguments); addMcLog('info', arguments); };
-    console.debug = function() { _origDebug.apply(console, arguments); addMcLog('debug', arguments); };
-
-    // 捕获全局错误
-    window.addEventListener('error', function(e) {
-        addMcLog('error', [`[GlobalError] ${e.message}`, `at ${e.filename}:${e.lineno}:${e.colno}`]);
-    });
-    window.addEventListener('unhandledrejection', function(e) {
-        addMcLog('error', [`[UnhandledPromise] ${e.reason}`]);
-    });
-
-    const MC_COLORS = {
-        log: { bg: 'transparent', color: '#333', border: 'transparent' },
-        info: { bg: '#e8f4fd', color: '#0d6efd', border: '#b6d4fe' },
-        warn: { bg: '#fff8e1', color: '#b8860b', border: '#ffe082' },
-        error: { bg: '#fdecea', color: '#d32f2f', border: '#f5c6cb' },
-        debug: { bg: '#f3e5f5', color: '#7b1fa2', border: '#ce93d8' }
-    };
-
-    function getTimeStr(d) {
-        return d.toTimeString().split(' ')[0] + '.' + String(d.getMilliseconds()).padStart(3, '0');
-    }
-
-    function escHtml(s) {
-        return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    }
-
-    function createLogEntryHtml(entry) {
-        const c = MC_COLORS[entry.level] || MC_COLORS.log;
-        const levelIcon = { log: '📝', info: 'ℹ️', warn: '⚠️', error: '❌', debug: '🔍' }[entry.level] || '📝';
-        const textEsc = escHtml(entry.text);
-        // 如果文本超过200字符，截断并支持展开
-        const isLong = entry.text.length > 200;
-        const shortText = isLong ? escHtml(entry.text.substring(0, 200)) + '...' : textEsc;
-
-        return `<div class="mc-log-entry" data-level="${entry.level}" data-id="${entry.id}" style="padding:6px 10px;border-bottom:1px solid #f0f0f0;font-size:12px;line-height:1.5;background:${c.bg};border-left:3px solid ${c.border};word-break:break-all;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;">
-                <span style="color:${c.color};font-weight:600;font-size:11px;">${levelIcon} ${entry.level.toUpperCase()}</span>
-                <span style="color:#aaa;font-size:10px;font-family:monospace;">${getTimeStr(entry.time)}</span>
-            </div>
-            <div class="mc-log-text" style="color:${c.color};font-family:'SF Mono',Menlo,Consolas,monospace;font-size:11.5px;white-space:pre-wrap;${isLong ? 'cursor:pointer;' : ''}" ${isLong ? `onclick="this.textContent=this.getAttribute('data-full')" data-full="${textEsc.replace(/"/g, '&quot;')}"` : ''}>${shortText}</div>
-        </div>`;
-    }
-
-    function appendLogEntry(entry) {
-        if (!mcPanel) return;
-        const container = mcPanel.querySelector('#mc-log-container');
-        if (!container) return;
-        // 过滤检查
-        if (mcFilter !== 'all' && entry.level !== mcFilter) return;
-        if (mcSearchText && !entry.text.toLowerCase().includes(mcSearchText.toLowerCase())) return;
-        container.insertAdjacentHTML('beforeend', createLogEntryHtml(entry));
-    }
-
-    function autoScrollLogs() {
-        if (!mcPanel) return;
-        const container = mcPanel.querySelector('#mc-log-container');
-        if (container) {
-            requestAnimationFrame(() => { container.scrollTop = container.scrollHeight; });
-        }
-    }
-
-    function renderAllLogs() {
-        if (!mcPanel) return;
-        const container = mcPanel.querySelector('#mc-log-container');
-        if (!container) return;
-        const filtered = mcLogs.filter(e => {
-            if (mcFilter !== 'all' && e.level !== mcFilter) return false;
-            if (mcSearchText && !e.text.toLowerCase().includes(mcSearchText.toLowerCase())) return false;
-            return true;
-        });
-        container.innerHTML = filtered.map(createLogEntryHtml).join('');
-        autoScrollLogs();
-    }
-
-    function updateFilterBtns() {
-        if (!mcPanel) return;
-        mcPanel.querySelectorAll('.mc-filter-btn').forEach(btn => {
-            const f = btn.getAttribute('data-filter');
-            btn.style.background = f === mcFilter ? '#ffb3d1' : '#f5f5f5';
-            btn.style.color = f === mcFilter ? '#fff' : '#666';
-            btn.style.fontWeight = f === mcFilter ? '600' : '400';
-        });
-    }
-
-    function updateFabBadge() {
-        if (!mcFab) return;
-        const badge = mcFab.querySelector('.mc-badge');
-        if (badge) {
-            if (mcUnread > 0) {
-                badge.textContent = mcUnread > 99 ? '99+' : mcUnread;
-                badge.style.display = 'flex';
-            } else {
-                badge.style.display = 'none';
-            }
-        }
-    }
-
-    function getLogCounts() {
-        const counts = { all: mcLogs.length, log: 0, info: 0, warn: 0, error: 0 };
-        mcLogs.forEach(e => { if (counts[e.level] !== undefined) counts[e.level]++; });
-        return counts;
-    }
-
-    function updateCountBadges() {
-        if (!mcPanel) return;
-        const counts = getLogCounts();
-        mcPanel.querySelectorAll('.mc-filter-btn').forEach(btn => {
-            const f = btn.getAttribute('data-filter');
-            const countSpan = btn.querySelector('.mc-count');
-            if (countSpan && counts[f] !== undefined) {
-                countSpan.textContent = counts[f];
-            }
-        });
-    }
-
-    function createPanel() {
-        if (mcPanel) { mcPanel.remove(); mcPanel = null; }
-
-        mcPanel = document.createElement('div');
-        mcPanel.id = 'mc-console-panel';
-        mcPanel.style.cssText = `position:fixed;bottom:0;left:0;right:0;height:55vh;background:#fff;z-index:99999;display:flex;flex-direction:column;box-shadow:0 -4px 20px rgba(0,0,0,0.15);border-top-left-radius:16px;border-top-right-radius:16px;transition:transform 0.3s cubic-bezier(0.4,0,0.2,1);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;`;
-
-        // 头部拖拽条 + 工具栏
-        mcPanel.innerHTML = `
-            <div style="display:flex;align-items:center;justify-content:center;padding:8px 0 4px;cursor:grab;" id="mc-drag-handle">
-                <div style="width:40px;height:4px;background:#ddd;border-radius:2px;"></div>
-            </div>
-            <div style="display:flex;align-items:center;justify-content:space-between;padding:4px 12px 8px;">
-                <div style="font-size:14px;font-weight:600;color:#333;">📱 控制台</div>
-                <div style="display:flex;gap:8px;align-items:center;">
-                    <button id="mc-btn-pause" onclick="window._mcTogglePause()" style="padding:4px 10px;background:#f5f5f5;border:1px solid #e0e0e0;border-radius:6px;font-size:11px;cursor:pointer;color:#666;">⏸ 暂停</button>
-                    <button onclick="window._mcClearLogs()" style="padding:4px 10px;background:#fff0f0;border:1px solid #fcc;border-radius:6px;font-size:11px;cursor:pointer;color:#d32f2f;">🗑 清空</button>
-                    <button onclick="window._mcExportLogs()" style="padding:4px 10px;background:#f0f4ff;border:1px solid #d8e2f8;border-radius:6px;font-size:11px;cursor:pointer;color:#5b7ddb;">📤 导出</button>
-                    <button onclick="window._mcHideConsole()" style="width:28px;height:28px;background:#f5f5f5;border:1px solid #e0e0e0;border-radius:50%;font-size:14px;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;line-height:1;">✕</button>
-                </div>
-            </div>
-            <div style="display:flex;gap:4px;padding:0 12px 8px;flex-wrap:wrap;align-items:center;">
-                <button class="mc-filter-btn" data-filter="all" onclick="window._mcSetFilter('all')" style="padding:3px 8px;border-radius:12px;border:none;font-size:11px;cursor:pointer;">全部 <span class="mc-count">0</span></button>
-                <button class="mc-filter-btn" data-filter="log" onclick="window._mcSetFilter('log')" style="padding:3px 8px;border-radius:12px;border:none;font-size:11px;cursor:pointer;">Log <span class="mc-count">0</span></button>
-                <button class="mc-filter-btn" data-filter="info" onclick="window._mcSetFilter('info')" style="padding:3px 8px;border-radius:12px;border:none;font-size:11px;cursor:pointer;">Info <span class="mc-count">0</span></button>
-                <button class="mc-filter-btn" data-filter="warn" onclick="window._mcSetFilter('warn')" style="padding:3px 8px;border-radius:12px;border:none;font-size:11px;cursor:pointer;">Warn <span class="mc-count">0</span></button>
-                <button class="mc-filter-btn" data-filter="error" onclick="window._mcSetFilter('error')" style="padding:3px 8px;border-radius:12px;border:none;font-size:11px;cursor:pointer;">Error <span class="mc-count">0</span></button>
-                <div style="flex:1;min-width:80px;margin-left:4px;">
-                    <input type="text" id="mc-search-input" placeholder="🔍 搜索日志..." oninput="window._mcOnSearch(this.value)" style="width:100%;padding:4px 8px;border:1px solid #e0e0e0;border-radius:8px;font-size:11px;outline:none;box-sizing:border-box;" />
-                </div>
-            </div>
-            <div id="mc-log-container" style="flex:1;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;background:#fafafa;"></div>
-            <div id="mc-status-bar" style="padding:4px 12px;font-size:10px;color:#aaa;border-top:1px solid #f0f0f0;display:flex;justify-content:space-between;background:#fff;">
-                <span id="mc-status-count">共 0 条</span>
-                <span id="mc-status-mem"></span>
-            </div>
-        `;
-
-        document.body.appendChild(mcPanel);
-        updateFilterBtns();
-        updateCountBadges();
-        renderAllLogs();
-        updateStatusBar();
-
-        // 拖拽调整高度
-        let startY = 0, startH = 0, isDragging = false;
-        const handle = mcPanel.querySelector('#mc-drag-handle');
-        handle.addEventListener('touchstart', (e) => {
-            isDragging = true;
-            startY = e.touches[0].clientY;
-            startH = mcPanel.offsetHeight;
-            e.preventDefault();
-        }, { passive: false });
-        document.addEventListener('touchmove', (e) => {
-            if (!isDragging) return;
-            const dy = startY - e.touches[0].clientY;
-            const newH = Math.max(150, Math.min(window.innerHeight * 0.9, startH + dy));
-            mcPanel.style.height = newH + 'px';
-        }, { passive: true });
-        document.addEventListener('touchend', () => { isDragging = false; });
-    }
-
-    function updateStatusBar() {
-        if (!mcPanel) return;
-        const countEl = mcPanel.querySelector('#mc-status-count');
-        const memEl = mcPanel.querySelector('#mc-status-mem');
-        if (countEl) countEl.textContent = `共 ${mcLogs.length} 条`;
-        if (memEl && performance && performance.memory) {
-            const used = (performance.memory.usedJSHeapSize / 1048576).toFixed(1);
-            const total = (performance.memory.totalJSHeapSize / 1048576).toFixed(1);
-            memEl.textContent = `内存: ${used}/${total}MB`;
-        }
-    }
-
-    function createFab() {
-        if (mcFab) return;
-        mcFab = document.createElement('div');
-        mcFab.id = 'mc-fab';
-        mcFab.style.cssText = `position:fixed;bottom:80px;right:12px;width:44px;height:44px;background:linear-gradient(135deg,#ffb3d1,#ff8fbc);border-radius:50%;z-index:99998;display:none;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 3px 12px rgba(255,143,188,0.4);font-size:20px;user-select:none;-webkit-user-select:none;touch-action:none;transition:transform 0.2s;`;
-        mcFab.innerHTML = `<span style="pointer-events:none;">🖥</span><span class="mc-badge" style="display:none;position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;background:#ff3b30;color:#fff;border-radius:9px;font-size:10px;font-weight:600;align-items:center;justify-content:center;padding:0 4px;pointer-events:none;"></span>`;
-        mcFab.onclick = () => { window._mcShowConsole(); };
-        document.body.appendChild(mcFab);
-
-        // 拖拽移动FAB
-        let fabDragging = false, fabStartX = 0, fabStartY = 0, fabOrigX = 0, fabOrigY = 0, fabMoved = false;
-        mcFab.addEventListener('touchstart', (e) => {
-            fabDragging = true; fabMoved = false;
-            fabStartX = e.touches[0].clientX; fabStartY = e.touches[0].clientY;
-            const rect = mcFab.getBoundingClientRect();
-            fabOrigX = rect.left; fabOrigY = rect.top;
-            mcFab.style.transition = 'none';
-            e.preventDefault();
-        }, { passive: false });
-        document.addEventListener('touchmove', (e) => {
-            if (!fabDragging) return;
-            const dx = e.touches[0].clientX - fabStartX;
-            const dy = e.touches[0].clientY - fabStartY;
-            if (Math.abs(dx) > 5 || Math.abs(dy) > 5) fabMoved = true;
-            const nx = Math.max(0, Math.min(window.innerWidth - 44, fabOrigX + dx));
-            const ny = Math.max(0, Math.min(window.innerHeight - 44, fabOrigY + dy));
-            mcFab.style.left = nx + 'px'; mcFab.style.top = ny + 'px';
-            mcFab.style.right = 'auto'; mcFab.style.bottom = 'auto';
-        }, { passive: true });
-        document.addEventListener('touchend', () => {
-            if (!fabDragging) return;
-            fabDragging = false;
-            mcFab.style.transition = 'transform 0.2s';
-            if (fabMoved) {
-                // 吸附到最近的边
-                const rect = mcFab.getBoundingClientRect();
-                const centerX = rect.left + 22;
-                if (centerX < window.innerWidth / 2) {
-                    mcFab.style.left = '12px'; mcFab.style.right = 'auto';
-                } else {
-                    mcFab.style.left = 'auto'; mcFab.style.right = '12px';
-                }
-            } else {
-                // 没有拖拽移动 → 视为点击，打开控制台
-                window._mcShowConsole();
-            }
-        });
-    }
-
-    // 全局方法暴露
-    window._mcShowConsole = function() {
-        mcVisible = true; mcUnread = 0; updateFabBadge();
-        if (mcFab) mcFab.style.display = 'none';
-        createPanel();
-    };
-    window._mcHideConsole = function() {
-        mcVisible = false;
-        if (mcPanel) { mcPanel.remove(); mcPanel = null; }
-        if (mcFab && localStorage.getItem('mc_console_enabled') === 'true') {
-            mcFab.style.display = 'flex';
-        }
-    };
-    window._mcTogglePause = function() {
-        mcPaused = !mcPaused;
-        const btn = mcPanel && mcPanel.querySelector('#mc-btn-pause');
-        if (btn) {
-            btn.textContent = mcPaused ? '▶ 继续' : '⏸ 暂停';
-            btn.style.background = mcPaused ? '#e8f5e9' : '#f5f5f5';
-            btn.style.color = mcPaused ? '#2e7d32' : '#666';
-        }
-    };
-    window._mcSetFilter = function(f) {
-        mcFilter = f;
-        updateFilterBtns();
-        renderAllLogs();
-    };
-    window._mcOnSearch = function(val) {
-        mcSearchText = val;
-        renderAllLogs();
-    };
-    window._mcClearLogs = function() {
-        mcLogs.length = 0;
-        renderAllLogs();
-        updateCountBadges();
-        updateStatusBar();
-    };
-    window._mcExportLogs = function() {
-        const text = mcLogs.map(e => `[${getTimeStr(e.time)}] [${e.level.toUpperCase()}] ${e.text}`).join('\n');
-        const blob = new Blob([text], { type: 'text/plain' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url; a.download = `console_logs_${new Date().toISOString().slice(0,19).replace(/:/g,'-')}.txt`;
-        a.click();
-        URL.revokeObjectURL(url);
-    };
-
-    // 启用/禁用控制台
-    window._mcEnableConsole = function(enabled) {
-        localStorage.setItem('mc_console_enabled', enabled ? 'true' : 'false');
-        if (enabled) {
-            createFab();
-            if (mcFab) mcFab.style.display = 'flex';
-        } else {
-            if (mcFab) mcFab.style.display = 'none';
-            if (mcPanel) { mcPanel.remove(); mcPanel = null; }
-            mcVisible = false;
-        }
-    };
-
-    // 页面加载后检查是否已启用
-    function mcInit() {
-        createFab();
-        if (localStorage.getItem('mc_console_enabled') === 'true') {
-            if (mcFab) mcFab.style.display = 'flex';
-        }
-    }
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', mcInit);
-    } else {
-        mcInit();
-    }
-
-    // 定时更新状态栏和计数
-    setInterval(() => {
-        if (mcVisible) { updateCountBadges(); updateStatusBar(); }
-    }, 3000);
-
-})();
-// ==================== END 移动端实时控制台 ====================
-
 // 全局异常兜底：防止未捕获的错误导致页面假死
 window.addEventListener('error', function(e) {
     console.error('[GlobalError]', e.message, e.filename, e.lineno);
@@ -1718,19 +1342,12 @@ async function saveFinanceData(key, value) {
             
             // 读取开关状态（同步操作，很快）
             const notifEnabled = localStorage.getItem('notification_enabled') === 'true';
-            const debugEnabled = localStorage.getItem('debug_mode_enabled') === 'true';
             const keepaliveEnabled = localStorage.getItem('keepalive_enabled') === 'true';
             
             const notifSwitch = document.getElementById('notif-switch');
-            const debugSwitch = document.getElementById('debug-switch');
             const keepaliveSwitch = document.getElementById('keepalive-switch');
             if (notifSwitch) notifSwitch.checked = notifEnabled;
-            if (debugSwitch) debugSwitch.checked = debugEnabled;
             if (keepaliveSwitch) keepaliveSwitch.checked = keepaliveEnabled;
-            
-            // 同步移动端控制台开关状态
-            const mcConsoleSwitch = document.getElementById('mc-console-switch');
-            if (mcConsoleSwitch) mcConsoleSwitch.checked = localStorage.getItem('mc_console_enabled') === 'true';
             
             // 如果保活已开启，等待用户交互后启动
             if (keepaliveEnabled) {
@@ -1828,7 +1445,6 @@ async function saveFinanceData(key, value) {
                     Notification.requestPermission().then(permission => {
                         console.log('[通知] 权限结果:', permission);
                         if (permission === 'granted') {
-                            showDebugToast('✓ 通知权限已授予', true);
                         }
                     });
                 }
@@ -1874,7 +1490,6 @@ async function saveFinanceData(key, value) {
             };
             
             console.log(`[Notification] Polling started, checking every ${seconds}s`);
-            showDebugToast(`通知轮询: 每${seconds}秒检查`, true);
             
             loopTask(); // 立即执行一次
             notifTimer = setInterval(loopTask, seconds * 1000);
@@ -3122,7 +2737,6 @@ async function saveFinanceData(key, value) {
             if (!("Notification" in window)) {
                 console.error('[Notification] ✗ 浏览器不支持通知');
                 addLog('error', '浏览器不支持通知');
-                showDebugToast('浏览器不支持通知');
                 return;
             }
             
@@ -3149,10 +2763,8 @@ async function saveFinanceData(key, value) {
                     };
                     
                     console.log('[Notification] ✓✓✓ 通知已成功发送！');
-                    showDebugToast(`✓ 通知: ${title}`);
                 } catch (error) {
                     console.error('[Notification] ✗✗✗ 发送失败:', error);
-                    showDebugToast(`✗ 通知失败: ${error.message}`);
                 }
             } else if (permission === "default") {
                 console.log('[Notification] 权限未设置，请求权限...');
@@ -3175,7 +2787,6 @@ async function saveFinanceData(key, value) {
             } else {
                 console.error('[Notification] ✗✗✗ 权限已被拒绝，无法发送通知');
                 console.error('[Notification] 请在浏览器设置中允许通知权限');
-                showDebugToast('✗ 通知权限被拒绝，请在设置中允许');
             }
             
             console.log(`[Notification] ========================================`);
@@ -16740,7 +16351,7 @@ ${history.length > 0 ? `\n你们之前的聊天记录：\n${recentMessages}` : '
                 const configNow = confirm('⚠️ 未配置AI密钥\n\n快进检查需要调用AI来判断角色是否会发送好友申请。\n\n是否现在去配置API密钥？');
                 if (configNow) {
                     // 打开设置页面
-                    document.getElementById('setting-page').style.display = 'flex';
+                    showSettingPage();
                 }
                 return;
             }
@@ -16807,7 +16418,7 @@ ${history.length > 0 ? `\n你们之前的聊天记录：\n${recentMessages}` : '
                 const configNow = confirm('⚠️ 未配置AI密钥\n\n拉黑快进需要调用AI来判断角色是否会联系你。\n\n是否现在去配置API密钥？');
                 if (configNow) {
                     // 打开设置页面
-                    document.getElementById('setting-page').style.display = 'flex';
+                    showSettingPage();
                 }
                 return;
             }
@@ -17249,7 +16860,7 @@ ${recentMessages || '（无记录）'}
             if (!apiKey) {
                 const configNow = confirm('⚠️ 未配置AI密钥\n\n快进需要调用AI来判断角色是否会主动加你回来。\n\n是否现在去配置API密钥？');
                 if (configNow) {
-                    document.getElementById('setting-page').style.display = 'flex';
+                    showSettingPage();
                 }
                 return;
             }
@@ -17426,7 +17037,7 @@ ${recentMessages || '（无记录）'}
             if (!apiKey) {
                 const configNow = confirm('⚠️ 未配置AI密钥\n\n快进需要调用AI来判断角色是否会解除拉黑。\n\n是否现在去配置API密钥？');
                 if (configNow) {
-                    document.getElementById('setting-page').style.display = 'flex';
+                    showSettingPage();
                 }
                 return;
             }
@@ -19803,7 +19414,6 @@ window.unmountUser = unmountUser;
         async function registerServiceWorkerAndSubscribe() {
             if (!('serviceWorker' in navigator)) {
                 console.log('[SW] Not supported');
-                showDebugToast('❌ 浏览器不支持Service Worker');
                 return;
             }
             
@@ -19865,7 +19475,6 @@ self.addEventListener('message', function(event) {
                 
                 const registration = await navigator.serviceWorker.register(swUrl);
                 console.log('[SW] Registered (inline):', registration.scope);
-                showDebugToast('✓ Service Worker已注册');
                 
                 await navigator.serviceWorker.ready;
                 console.log('[SW] Ready');
@@ -19882,19 +19491,15 @@ self.addEventListener('message', function(event) {
                     const permission = await Notification.requestPermission();
                     if (permission === 'granted') {
                         console.log('[Notification] ✓ 通知权限已授予');
-                        showDebugToast('✓ 通知权限已授予', true);
                     } else {
                         console.log('[Notification] ✗ 通知权限被拒绝');
-                        showDebugToast('✗ 通知权限被拒绝');
                     }
                 }
                 
                 console.log('[SW] 内联模式就绪');
-                showDebugToast('✓ 本地通知已就绪', true);
                 
             } catch (err) {
                 console.error('[SW] Error:', err);
-                showDebugToast(`✗ Service Worker错误: ${err.message}`);
             }
         }
         
@@ -19934,7 +19539,6 @@ self.addEventListener('message', function(event) {
                 notificationSupported: 'Notification' in window,
                 notificationPermission: Notification.permission
             });
-            showDebugToast('主动聊天检测启动中...', true);
             
             // 纯前端模式：不需要 WebSocket 连接
             console.log('[AutoChat] 纯前端模式：由前端定时器驱动主动消息');
@@ -19957,7 +19561,6 @@ self.addEventListener('message', function(event) {
             document.addEventListener('visibilitychange', function() {
                 if (!document.hidden) {
                     console.log('[AutoChat] ✓ Page became visible, checking for pending messages...');
-                    showDebugToast('✓ 返回前台，检查消息...');
                     
                     // 🔧 只做一次温和检查，不再多轮密集补发
                     setTimeout(() => {
@@ -19970,14 +19573,12 @@ self.addEventListener('message', function(event) {
                     const keepaliveEnabled = localStorage.getItem('keepalive_enabled') === 'true';
                     if (keepaliveEnabled && keepAliveAudio && keepAliveAudio.paused) {
                         console.log('[KeepAlive] 页面恢复可见，重新启动保活');
-                        showDebugToast('✓ 重启保活音频...');
                         startKeepAlive();
                     }
                 }
             });
             
             console.log('[AutoChat] ✓ Setup complete!');
-            showDebugToast('✓ 实时推送已启动！', true);
         }
 
         async function checkAutoChat() {
@@ -33758,12 +33359,10 @@ ${checkResult.checkResult}
                             // 只有在当前窗口匹配时才渲染 UI
                             if (currentChatCharId === targetCharId) {
                                 console.log(`[AiReply] User is viewing ${freshChar.name}'s chat, appending to UI`);
-                                showDebugToast(`AI回复: 正在查看${freshChar.name}，显示在UI`);
                                 appendMessageToUI('char', part, freshChar.avatar);
                             } else {
                                 // 不在当前窗口时，发送系统通知
                                 console.log(`[AiReply] User is NOT viewing ${freshChar.name}'s chat (current: ${currentChatCharId}), sending notification`);
-                                showDebugToast(`AI回复: 不在${freshChar.name}聊天中(当前:${currentChatCharId})，发送通知`);
                                 sendSystemNotification(freshChar.name, part);
                             }
                         }

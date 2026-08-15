@@ -5,18 +5,16 @@
         // 手动触发推送订阅（新增函数）
         async function manualSubscribePush() {
             console.log('[Manual] 手动触发推送订阅...');
-            showDebugToast('正在注册推送...', true);
-            
             try {
                 await registerServiceWorkerAndSubscribe();
-                alert('✅ 推送订阅成功！请查看诊断面板确认状态。');
+                alert('✅ 推送订阅成功！');
             } catch (err) {
                 console.error('[Manual] 订阅失败:', err);
                 alert('❌ 订阅失败: ' + err.message);
             }
         }
 
-// ===== Section B: 通知 / 调试 / 保活 / 诊断 / 显示设置页 =====
+// ===== Section B: 通知 / 保活 / 显示设置页 =====
         // 切换通知权限
         function toggleNotification(checkbox) {
             const enabled = checkbox.checked;
@@ -63,7 +61,6 @@
                     body: "如果你能看到这条通知，说明系统通知功能正常！",
                     icon: 'https://img.heliar.top/file/1770541813634_无标题434_20260208170943.png'
                 });
-                showDebugToast("✓ 立即发送通知！5秒后再发一条", true);
                 
                 // 5秒后发送第二条通知
                 setTimeout(() => {
@@ -72,7 +69,6 @@
                         icon: 'https://img.heliar.top/file/1770541813634_无标题434_20260208170943.png',
                         tag: 'delayed-test'
                     });
-                    showDebugToast("✓ 5秒延迟通知已发送！", true);
                     console.log('[Test] 5秒延迟通知已发送');
                 }, 5000);
                 
@@ -84,20 +80,10 @@
                             body: "权限已授予！系统通知功能正常工作",
                             icon: 'https://img.heliar.top/file/1770541813634_无标题434_20260208170943.png'
                         });
-                        showDebugToast("✓ 权限已授予！通知已发送", true);
                     } else {
                         alert("通知权限被拒绝，无法发送通知");
                     }
                 });
-            }
-        }
-
-        // 切换调试模式
-        function toggleDebugMode(checkbox) {
-            const enabled = checkbox.checked;
-            localStorage.setItem('debug_mode_enabled', enabled);
-            if (enabled) {
-                showDebugToast('调试模式已开启');
             }
         }
 
@@ -166,19 +152,16 @@
                 // 尝试播放
                 await keepAliveAudio.play();
                 console.log('[KeepAlive] ✓ 保活音频已启动');
-                showDebugToast('✓ 强力保活已启动', true);
                 addLog('success', '强力保活已启动');
                 
                 // 监听播放错误
                 keepAliveAudio.onerror = (e) => {
                     console.error('[KeepAlive] 音频播放错误:', e);
-                    showDebugToast('✗ 保活音频加载失败');
                     addLog('error', '保活音频加载失败', e);
                 };
                 
             } catch (err) {
                 console.error('[KeepAlive] 启动失败:', err);
-                showDebugToast('⚠️ 需要用户交互才能启动');
                 addLog('warning', '保活启动失败，需要用户交互', err);
                 
                 // 等待用户点击后重试
@@ -195,40 +178,8 @@
                 keepAliveAudio.pause();
                 keepAliveAudio.currentTime = 0;
                 console.log('[KeepAlive] ✓ 保活已停止');
-                showDebugToast('✓ 保活已停止');
                 addLog('info', '强力保活已停止');
             }
-        }
-
-        // 显示调试Toast（在手机上可见）
-        let toastTimer = null;
-        function showDebugToast(message, forceShow = false) {
-            // 检查是否开启调试模式（测试通知时强制显示）
-            const debugEnabled = localStorage.getItem('debug_mode_enabled') === 'true';
-            if (!debugEnabled && !forceShow) {
-                return;
-            }
-            
-            // 创建或获取toast元素
-            let toast = document.getElementById('debug-toast');
-            if (!toast) {
-                toast = document.createElement('div');
-                toast.id = 'debug-toast';
-                toast.className = 'debug-toast';
-                document.body.appendChild(toast);
-            }
-            
-            // 清除之前的定时器
-            if (toastTimer) clearTimeout(toastTimer);
-            
-            // 显示消息
-            toast.innerText = message;
-            toast.classList.add('show');
-            
-            // 3秒后隐藏
-            toastTimer = setTimeout(() => {
-                toast.classList.remove('show');
-            }, 3000);
         }
 
         // API 错误提示弹窗
@@ -321,156 +272,54 @@
             }).join('');
         }
         
-        // 显示诊断面板
-        async function showDiagnosticPanel() {
-            const panel = document.createElement('div');
-            panel.style.cssText = `
-                position: fixed;
-                top: 0;
-                left: 0;
-                width: 100%;
-                height: 100%;
-                background: rgba(0,0,0,0.8);
-                z-index: 9999;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                padding: 20px;
-            `;
-            
-            const content = document.createElement('div');
-            content.style.cssText = `
-                background: white;
-                border-radius: 12px;
-                padding: 20px;
-                max-width: 500px;
-                width: 100%;
-                max-height: 80vh;
-                overflow-y: auto;
-            `;
-            
-            // 获取诊断信息
-            let diagnosticInfo = `<h2 style="margin-top:0; color:#333;">🔍 诊断信息</h2>`;
-            
-            // 1. User ID
-            diagnosticInfo += `<div style="margin-bottom:20px; padding:10px; background:#f5f5f5; border-radius:8px;">
-                <strong style="color:#007aff;">User ID:</strong><br>
-                <code style="background:#fff; padding:5px; border-radius:4px; display:block; margin-top:5px; word-break:break-all;">${currentUserId}</code>
-            </div>`;
-            
-            // 2. 检查 Service Worker
-            let swStatus = '❌ 未注册';
-            if ('serviceWorker' in navigator) {
-                const registration = await navigator.serviceWorker.getRegistration();
-                if (registration) {
-                    swStatus = '✅ 已注册';
-                    if (registration.active) {
-                        swStatus += ' (激活)';
-                    }
-                }
-            }
-            diagnosticInfo += `<div style="margin-bottom:20px; padding:10px; background:#f5f5f5; border-radius:8px;">
-                <strong style="color:#007aff;">Service Worker:</strong><br>
-                <span style="margin-top:5px; display:block;">${swStatus}</span>
-            </div>`;
-            
-            // 3. 推送订阅状态
-            let subStatus = '❌ 未订阅';
-            let subEndpoint = '无';
-            if ('serviceWorker' in navigator && 'PushManager' in window) {
-                const registration = await navigator.serviceWorker.getRegistration();
-                if (registration) {
-                    const subscription = await registration.pushManager.getSubscription();
-                    if (subscription) {
-                        subStatus = '✅ 已订阅';
-                        subEndpoint = subscription.endpoint.substring(0, 50) + '...';
-                    }
-                }
-            }
-            diagnosticInfo += `<div style="margin-bottom:20px; padding:10px; background:#f5f5f5; border-radius:8px;">
-                <strong style="color:#007aff;">推送订阅:</strong><br>
-                <span style="margin-top:5px; display:block;">${subStatus}</span>
-                <code style="background:#fff; padding:5px; border-radius:4px; display:block; margin-top:5px; font-size:10px; word-break:break-all;">${subEndpoint}</code>
-            </div>`;
-            
-            // 4. 通知权限
-            const notifPerm = Notification.permission;
-            const permIcon = notifPerm === 'granted' ? '✅' : notifPerm === 'denied' ? '❌' : '⚠️';
-            diagnosticInfo += `<div style="margin-bottom:20px; padding:10px; background:#f5f5f5; border-radius:8px;">
-                <strong style="color:#007aff;">通知权限:</strong><br>
-                <span style="margin-top:5px; display:block;">${permIcon} ${notifPerm}</span>
-            </div>`;
-            
-            // 5. 环境信息
-            diagnosticInfo += `<div style="margin-bottom:20px; padding:10px; background:#f5f5f5; border-radius:8px;">
-                <strong style="color:#007aff;">环境信息:</strong><br>
-                <span style="margin-top:5px; display:block;">协议: ${location.protocol}</span>
-                <span style="display:block;">域名: ${location.hostname}</span>
-                <span style="display:block;">模式: 纯前端（无需后端）</span>
-            </div>`;
-            
-            // 6. 开启主动聊天的角色
-            const autoChars = await db.characters
-                .filter(c => c.auto_reply_enabled === true && c.auto_reply_interval > 0)
-                .toArray();
-            diagnosticInfo += `<div style="margin-bottom:20px; padding:10px; background:#f5f5f5; border-radius:8px;">
-                <strong style="color:#007aff;">主动聊天角色:</strong><br>
-                <span style="margin-top:5px; display:block;">${autoChars.length} 个角色已启用</span>
-                ${autoChars.map(c => `<div style="margin-top:5px; padding:5px; background:#fff; border-radius:4px;">
-                    ${c.name} (${c.auto_reply_interval}分钟)
-                </div>`).join('')}
-            </div>`;
-            
-            // 7. 实时日志区域
-            diagnosticInfo += `<div style="margin-bottom:20px;">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-                    <strong style="color:#007aff;">📋 实时日志 (最近${systemLogs.length}条)</strong>
-                    <button onclick="systemLogs.length=0; renderLogs();" style="padding:4px 8px; background:#ff3b30; color:#fff; border:none; border-radius:4px; font-size:11px;">清空</button>
-                </div>
-                <div id="diagnostic-logs" style="max-height:300px; overflow-y:auto; background:#f9f9f9; border-radius:8px; padding:10px;">
-                    ${systemLogs.length === 0 ? '<div style="text-align:center; color:#999; padding:20px;">暂无日志</div>' : ''}
-                </div>
-            </div>`;
-            
-            content.innerHTML = diagnosticInfo;
-            
-            // 渲染日志
-            renderLogs();
-            
-            // 关闭按钮
-            const closeBtn = document.createElement('button');
-            closeBtn.innerText = '关闭';
-            closeBtn.style.cssText = `
-                width: 100%;
-                padding: 12px;
-                background: var(--ins-pink);
-                color: white;
-                border: none;
-                border-radius: 8px;
-                font-size: 16px;
-                cursor: pointer;
-                margin-top: 10px;
-            `;
-            closeBtn.onclick = () => document.body.removeChild(panel);
-            content.appendChild(closeBtn);
-            
-            panel.appendChild(content);
-            document.body.appendChild(panel);
-            
-            // 点击背景关闭
-            panel.onclick = (e) => {
-                if (e.target === panel) {
-                    document.body.removeChild(panel);
-                }
-            };
-        }
-
         // 显示设置页面
         function showSettingPage() {
             document.getElementById('setting-page').style.display = 'flex';
+            resetSettingNav();
         }
         function hideSettingPage() {
             document.getElementById('setting-page').style.display = 'none';
+        }
+
+        // ===== 设置页二级导航 =====
+        // 二级页标题映射
+        const SETTING_SUB_TITLES = {
+            notification: '系统通知',
+            api: 'API 配置',
+            image: '图片生成',
+            data: '数据管理'
+        };
+
+        // 重置到设置首页
+        function resetSettingNav() {
+            const home = document.getElementById('setting-home');
+            const subs = document.querySelectorAll('.setting-subpage');
+            if (home) home.style.display = 'block';
+            subs.forEach(function(s) { s.style.display = 'none'; });
+            const title = document.getElementById('setting-title');
+            if (title) title.textContent = '设置';
+        }
+
+        // 进入二级页
+        function openSettingSubPage(id) {
+            const home = document.getElementById('setting-home');
+            const sub = document.getElementById('setting-sub-' + id);
+            if (home) home.style.display = 'none';
+            if (sub) sub.style.display = 'block';
+            const title = document.getElementById('setting-title');
+            if (title) title.textContent = SETTING_SUB_TITLES[id] || '设置';
+            // 滚动到顶部
+            if (sub) sub.scrollTop = 0;
+        }
+
+        // 返回上一级（二级页 → 首页；首页 → 关闭设置页）
+        function settingBack() {
+            const home = document.getElementById('setting-home');
+            if (home && home.style.display === 'none') {
+                resetSettingNav();
+            } else {
+                hideSettingPage();
+            }
         }
 
         // ✅ 设置页 - 手动保存所有设置
@@ -478,10 +327,8 @@
             try {
                 // 1. 保存系统通知相关开关
                 const notifSwitch = document.getElementById('notif-switch');
-                const debugSwitch = document.getElementById('debug-switch');
                 const keepaliveSwitch = document.getElementById('keepalive-switch');
                 if (notifSwitch) localStorage.setItem('notification_enabled', notifSwitch.checked);
-                if (debugSwitch) localStorage.setItem('debug_mode_enabled', debugSwitch.checked);
                 if (keepaliveSwitch) localStorage.setItem('keepalive_enabled', keepaliveSwitch.checked);
 
                 // 2. 保存主API设置
